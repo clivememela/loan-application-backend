@@ -162,4 +162,48 @@ class LoanApplicationControllerTest {
                 .andExpect(jsonPath("$.bankerRemarks").value("Affordability verified"))
                 .andExpect(jsonPath("$.currentResponsibleRole").value("COMPLETED"));
     }
+
+    @Test
+    @WithMockUser(username = "customer@test.com", roles = "CUSTOMER")
+    void addRemark_asCustomer_returns200Ok() throws Exception {
+        LoanResponseDTO response = new LoanResponseDTO(
+                1L, "LN-1001", "Thabo Mokoena", "customer@test.com", "Banker One",
+                "9001015000081", "0821234567", "PERMANENT", "Acme Corp",
+                new BigDecimal("35000.00"), "HOME_LOAN", new BigDecimal("850000.00"),
+                240, ApplicationStatus.SUBMITTED, null,
+                "BANKER", "Added a remark", BigDecimal.ZERO, List.of(), List.of(), LocalDateTime.now()
+        );
+
+        when(loanService.addCustomerRemark(eq(1L), eq("customer@test.com"), any())).thenReturn(response);
+
+        mockMvc.perform(post("/api/loans/1/remarks")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                        {"remarks":"Please prioritize this application."}
+                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lastActionSummary").value("Added a remark"));
+    }
+
+    @Test
+    @WithMockUser(username = "customer@test.com", roles = "CUSTOMER")
+    void addRemark_withBlankRemark_returns400() throws Exception {
+        mockMvc.perform(post("/api/loans/1/remarks")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                        {"remarks":"   "}
+                        """))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @WithMockUser(username = "banker@test.com", roles = "BANKER")
+    void addRemark_asBanker_returns403Forbidden() throws Exception {
+        mockMvc.perform(post("/api/loans/1/remarks")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                        {"remarks":"Wrong role"}
+                        """))
+                .andExpect(status().isForbidden());
+    }
 }

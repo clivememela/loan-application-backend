@@ -109,6 +109,10 @@ public class LoanApplicationService {
             throw new AccessDeniedException("You can only add remarks to your own application");
         }
 
+        if (app.getStatus() == ApplicationStatus.APPROVED || app.getStatus() == ApplicationStatus.REJECTED) {
+            throw new IllegalStateException("Remarks can only be added to active applications");
+        }
+
         User customer = userRepository.findByEmail(customerEmail)
                 .orElseThrow(() -> new EntityNotFoundException("Customer not found"));
 
@@ -128,9 +132,7 @@ public class LoanApplicationService {
                 .nextResponsibleRole(responsibleRole)
                 .build());
 
-        if (app.getAssignedBanker() != null
-                && app.getStatus() != ApplicationStatus.APPROVED
-                && app.getStatus() != ApplicationStatus.REJECTED) {
+        if (app.getAssignedBanker() != null) {
             notificationRepository.save(Notification.builder()
                     .recipient(app.getAssignedBanker())
                     .loanApplication(app)

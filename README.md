@@ -35,6 +35,8 @@ Applications start as `SUBMITTED`. Bankers can move a submission to `UNDER_REVIE
 
 `POST /api/loans/{loanId}/resubmit-documents` accepts the uploaded `files` plus an optional `remarks` form field (maximum 1000 characters). The customer UI requires remarks before enabling submit; the backend trims them and stores them as the audit log `remarks` so bankers see the customer's note in the audit trail.
 
+`POST /api/loans/{id}/remarks` lets an authenticated customer add a remark to their own active application (`SUBMITTED` or `UNDER_REVIEW`). The remark is saved to the audit trail and triggers a banker notification when a banker is assigned.
+
 ## Tests
 
 Run the backend test suite with:
