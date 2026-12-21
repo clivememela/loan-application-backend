@@ -1,0 +1,3 @@
+jwt:
+  secret: "test-only-secret-for-jwt-signing-at-least-256-bits-long"
+  expiration-ms: 86400000

@@ -1,0 +1,114 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '4.2.0'
+    id 'io.spring.dependency-management' version '1.1.7'
+    id 'org.asciidoctor.jvm.convert' version '4.0.5'
+    id 'org.jetbrains.kotlin.jvm'
+    id "org.jetbrains.kotlin.plugin.lombok" version '2.4.21'
+}
+
+group = 'za.co.titandynamix'
+version = '0.0.1-SNAPSHOT'
+description = 'Loan Application Backend'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+ext {
+    set('snippetsDir', file("build/generated-snippets"))
+
+    // CVE overrides for Spring Boot BOM-managed dependencies
+    set('hibernate.version', '7.4.17.Final')
+    set('jackson-bom.version', '3.1.10')
+    set('jackson-2-bom.version', '2.21.10')
+    set('tomcat.version', '11.0.30')
+    set('postgresql.version', '42.7.15')
+    set('commons-codec.version', '1.23.0')
+
+    lombokVersion='1.18.38'
+
+    // Custom & replacement dependency versions
+    jackson2Version = '2.21.10'
+    objenesisVersion = '3.6'
+    orgJsonVersion = '20250517'
+    jjwtVersion = '0.12.6'
+}
+
+configurations {
+    compileOnly {
+        extendsFrom annotationProcessor
+    }
+}
+
+configurations.configureEach {
+    exclude group: 'com.vaadin.external.google', module: 'android-json'
+    resolutionStrategy.dependencySubstitution {
+        substitute module('com.vaadin.external.google:android-json') using module("org.json:json:${project.ext.orgJsonVersion}") because 'Fixes CVE-2026-110974'
+    }
+}
+
+dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    runtimeOnly 'org.postgresql:postgresql'
+
+    compileOnly("org.projectlombok:lombok:${lombokVersion}")
+    annotationProcessor("org.projectlombok:lombok:${lombokVersion}")
+
+    // JWT Authentication
+    implementation "io.jsonwebtoken:jjwt-api:${jjwtVersion}"
+    runtimeOnly "io.jsonwebtoken:jjwt-impl:${jjwtVersion}"
+    runtimeOnly "io.jsonwebtoken:jjwt-jackson:${jjwtVersion}"
+
+    // Testing
+    testImplementation('org.springframework.boot:spring-boot-starter-test') {
+        exclude group: 'com.vaadin.external.google', module: 'android-json'
+    }
+    testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-restdocs'
+    testImplementation 'org.springframework.boot:spring-boot-starter-security-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-validation-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    testImplementation 'org.springframework.restdocs:spring-restdocs-mockmvc'
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
+    testImplementation "org.json:json:${orgJsonVersion}"
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    // Transitive vulnerability constraints
+    constraints {
+        implementation("org.objenesis:objenesis:${objenesisVersion}") {
+            because 'Fixes CVE-2026-116486'
+        }
+        testImplementation("org.objenesis:objenesis:${objenesisVersion}") {
+            because 'Fixes CVE-2026-116486'
+        }
+        implementation("com.fasterxml.jackson.core:jackson-core:${jackson2Version}") {
+            because 'Fixes CVE-2026-142547'
+        }
+        implementation("com.fasterxml.jackson.core:jackson-databind:${jackson2Version}") {
+            because 'Fixes CVE-2026-142546 and CVE-2026-150521 in Jackson 2.x'
+        }
+    }
+    testImplementation 'org.jetbrains.kotlin:kotlin-test'
+}
+
+tasks.named('test') {
+    outputs.dir snippetsDir
+    useJUnitPlatform()
+}
+
+tasks.named('asciidoctor') {
+    inputs.dir snippetsDir
+    dependsOn test
+}
