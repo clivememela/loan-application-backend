@@ -102,12 +102,7 @@ public class LoanApplicationService {
 
     @Transactional
     public LoanResponseDTO addCustomerRemark(Long loanId, String customerEmail, CustomerRemarkDTO request) {
-        LoanApplication app = loanApplicationRepository.findById(loanId)
-                .orElseThrow(() -> new EntityNotFoundException("Application not found"));
-
-        if (!app.getCustomer().getEmail().equals(customerEmail)) {
-            throw new AccessDeniedException("You can only add remarks to your own application");
-        }
+        LoanApplication app = findOwnedApplication(loanId, customerEmail);
 
         if (app.getStatus() == ApplicationStatus.APPROVED || app.getStatus() == ApplicationStatus.REJECTED) {
             throw new IllegalStateException("Remarks can only be added to active applications");
@@ -116,12 +111,6 @@ public class LoanApplicationService {
         User customer = userRepository.findByEmail(customerEmail)
                 .orElseThrow(() -> new EntityNotFoundException("Customer not found"));
 
-        String responsibleRole = switch (app.getStatus()) {
-            case DOCS_REQUIRED -> "CUSTOMER";
-            case SUBMITTED, UNDER_REVIEW -> "BANKER";
-            case APPROVED, REJECTED -> "COMPLETED";
-        };
-
         loanAuditLogRepository.save(LoanAuditLog.builder()
                 .loanApplication(app)
                 .actorName(customer.getFullName())
@@ -129,7 +118,7 @@ public class LoanApplicationService {
                 .actionSummary("Added a remark")
                 .remarks(request.remarks().trim())
                 .resultingStatus(app.getStatus())
-                .nextResponsibleRole(responsibleRole)
+                .nextResponsibleRole(app.getStatus().responsibleRole())
                 .build());
 
         if (app.getAssignedBanker() != null) {
@@ -165,11 +154,7 @@ public class LoanApplicationService {
 
         LoanApplication updatedApp = loanApplicationRepository.save(app);
 
-        String nextOwner = (updatedApp.getStatus() == ApplicationStatus.DOCS_REQUIRED)
-                                   ? "CUSTOMER"
-                                   : (updatedApp.getStatus() == ApplicationStatus.APPROVED || updatedApp.getStatus() == ApplicationStatus.REJECTED)
-                                             ? "COMPLETED"
-                                             : "BANKER";
+        String nextOwner = updatedApp.getStatus().responsibleRole();
 
         String handoffLabel = switch (updatedApp.getStatus()) {
             case DOCS_REQUIRED -> "Requested supporting documents → Passed to Customer";
@@ -205,6 +190,17 @@ public class LoanApplicationService {
                                       .build());
 
         return mapToResponse(updatedApp);
+    }
+
+    private LoanApplication findOwnedApplication(Long loanId, String customerEmail) {
+        LoanApplication app = loanApplicationRepository.findById(loanId)
+                .orElseThrow(() -> new EntityNotFoundException("Application not found"));
+
+        if (!app.getCustomer().getEmail().equals(customerEmail)) {
+            throw new AccessDeniedException("You can only access your own application");
+        }
+
+        return app;
     }
 
     private LoanResponseDTO mapToResponse(LoanApplication app) {

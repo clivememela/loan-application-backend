@@ -1,11 +1,13 @@
 package za.co.titandynamix.backend.controller;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -64,6 +66,11 @@ class LoanDocumentControllerTest {
 
     @MockitoBean
     private LoanAuditLogRepository auditLogRepo;
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
 
     @Test
     @WithMockUser(username = "customer@test.com", roles = "CUSTOMER")
@@ -360,5 +367,196 @@ class LoanDocumentControllerTest {
     void verifyDocument_asCustomer_returns403Forbidden() throws Exception {
         mockMvc.perform(patch("/api/loans/documents/99/verify").param("verified", "true"))
                 .andExpect(status().isForbidden());
+    }
+
+    private LoanApplication docsRequiredApplication() {
+        return LoanApplication.builder()
+                .id(10L)
+                .applicationNumber("LN-1010")
+                .customer(User.builder().id(1L).fullName("Thabo Mokoena").email("customer@test.com").role(Role.CUSTOMER).build())
+                .status(ApplicationStatus.DOCS_REQUIRED)
+                .build();
+    }
+
+    private Authentication customerAuth() {
+        return new UsernamePasswordAuthenticationToken(
+                "customer@test.com", "", List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER")));
+    }
+
+    @Test
+    void uploadAndResubmit_whenApplicationMissingOrOwnedByAnotherCustomerOrWrongStatus_throws() {
+        Authentication auth = customerAuth();
+        SecurityContextHolder.getContext().setAuthentication(auth);
+        when(loanRepo.findById(10L)).thenReturn(Optional.of(docsRequiredApplication()));
+        when(loanRepo.findById(11L)).thenReturn(Optional.empty());
+
+        LoanApplication anotherCustomerApp = docsRequiredApplication();
+        anotherCustomerApp.setCustomer(User.builder().email("other@test.com").role(Role.CUSTOMER).build());
+        when(loanRepo.findById(12L)).thenReturn(Optional.of(anotherCustomerApp));
+
+        LoanApplication submittedApp = docsRequiredApplication();
+        submittedApp.setStatus(ApplicationStatus.SUBMITTED);
+        when(loanRepo.findById(13L)).thenReturn(Optional.of(submittedApp));
+
+        assertThrows(jakarta.persistence.EntityNotFoundException.class,
+                () -> loanDocumentController.uploadAndResubmit(11L, List.of(), null, auth));
+        assertThrows(AccessDeniedException.class,
+                () -> loanDocumentController.uploadAndResubmit(12L, List.of(), null, auth));
+        assertThrows(IllegalStateException.class,
+                () -> loanDocumentController.uploadAndResubmit(13L, List.of(), null, auth));
+    }
+
+    @Test
+    void uploadAndResubmit_withMissingOrEmptyFilesOrNullContentType_throwsBadRequest() {
+        Authentication auth = customerAuth();
+        SecurityContextHolder.getContext().setAuthentication(auth);
+        when(loanRepo.findById(10L)).thenReturn(Optional.of(docsRequiredApplication()));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> loanDocumentController.uploadAndResubmit(10L, null, null, auth));
+        assertThrows(IllegalArgumentException.class,
+                () -> loanDocumentController.uploadAndResubmit(10L, List.of(), null, auth));
+        assertThrows(IllegalArgumentException.class,
+                () -> loanDocumentController.uploadAndResubmit(10L, java.util.Arrays.asList((org.springframework.web.multipart.MultipartFile) null), null, auth));
+
+        MockMultipartFile emptyFile = new MockMultipartFile("files", "empty.pdf", MediaType.APPLICATION_PDF_VALUE, new byte[0]);
+        assertThrows(IllegalArgumentException.class,
+                () -> loanDocumentController.uploadAndResubmit(10L, List.of(emptyFile), null, auth));
+
+        org.springframework.web.multipart.MultipartFile noContentType =
+                mock(org.springframework.web.multipart.MultipartFile.class);
+        when(noContentType.isEmpty()).thenReturn(false);
+        when(noContentType.getContentType()).thenReturn(null);
+        assertThrows(IllegalArgumentException.class,
+                () -> loanDocumentController.uploadAndResubmit(10L, List.of(noContentType), null, auth));
+
+        verify(docRepo, never()).save(any(LoanDocument.class));
+    }
+
+    @Test
+    void uploadAndResubmit_withBlankFilenameOrNoBytes_handlesFallbackAndEmptyData() throws Exception {
+        Authentication auth = customerAuth();
+        SecurityContextHolder.getContext().setAuthentication(auth);
+        LoanApplication app = docsRequiredApplication();
+        when(loanRepo.findById(10L)).thenReturn(Optional.of(app));
+        when(docRepo.save(any(LoanDocument.class))).thenAnswer(inv -> {
+            LoanDocument saved = inv.getArgument(0);
+            saved.setId(101L);
+            saved.setUploadedAt(LocalDateTime.now());
+            return saved;
+        });
+
+        org.springframework.web.multipart.MultipartFile blankNameFile = mock(org.springframework.web.multipart.MultipartFile.class);
+        when(blankNameFile.isEmpty()).thenReturn(false);
+        when(blankNameFile.getContentType()).thenReturn("IMAGE/PNG");
+        when(blankNameFile.getBytes()).thenReturn("png-bytes".getBytes(StandardCharsets.UTF_8));
+        when(blankNameFile.getOriginalFilename()).thenReturn("  ");
+
+        var response = loanDocumentController.uploadAndResubmit(10L, List.of(blankNameFile), null, auth);
+        assertEquals(1, response.getBody().size());
+        assertEquals("document", response.getBody().getFirst().fileName());
+        assertEquals("image/png", response.getBody().getFirst().contentType());
+
+        LoanApplication secondApp = docsRequiredApplication();
+        secondApp.setId(11L);
+        when(loanRepo.findById(11L)).thenReturn(Optional.of(secondApp));
+        org.springframework.web.multipart.MultipartFile zeroBytesFile = mock(org.springframework.web.multipart.MultipartFile.class);
+        when(zeroBytesFile.isEmpty()).thenReturn(false);
+        when(zeroBytesFile.getContentType()).thenReturn(MediaType.APPLICATION_PDF_VALUE);
+        when(zeroBytesFile.getBytes()).thenReturn(new byte[0]);
+        assertThrows(IllegalArgumentException.class,
+                () -> loanDocumentController.uploadAndResubmit(11L, List.of(zeroBytesFile), null, auth));
+    }
+
+    @Test
+    @WithMockUser(username = "customer@test.com", roles = "CUSTOMER")
+    void listDocuments_asCustomer_returnsDocuments() throws Exception {
+        LoanDocument doc = LoanDocument.builder()
+                .id(99L)
+                .fileName("payslip.pdf")
+                .contentType(MediaType.APPLICATION_PDF_VALUE)
+                .fileSize(12L)
+                .verified(true)
+                .uploadedAt(LocalDateTime.now())
+                .loanApplication(docsRequiredApplication())
+                .build();
+        when(loanRepo.findById(10L)).thenReturn(Optional.of(docsRequiredApplication()));
+        when(docRepo.findByLoanApplicationIdOrderByUploadedAtDesc(10L)).thenReturn(List.of(doc));
+
+        mockMvc.perform(get("/api/loans/10/documents"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].fileName").value("payslip.pdf"))
+                .andExpect(jsonPath("$[0].verified").value(true));
+    }
+
+    @Test
+    @WithMockUser(username = "customer@test.com", roles = "CUSTOMER")
+    void listDocuments_whenApplicationMissing_returns404() throws Exception {
+        when(loanRepo.findById(404L)).thenReturn(Optional.empty());
+
+        mockMvc.perform(get("/api/loans/404/documents"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @WithMockUser(username = "customer@test.com", roles = "CUSTOMER")
+    void viewDocument_success_returnsInlineFileAndMissingDocumentReturns404() throws Exception {
+        LoanDocument doc = LoanDocument.builder()
+                .id(99L)
+                .fileName("payslip.pdf")
+                .contentType(MediaType.APPLICATION_PDF_VALUE)
+                .fileData("%PDF sample".getBytes(StandardCharsets.UTF_8))
+                .loanApplication(docsRequiredApplication())
+                .build();
+        when(docRepo.findById(99L)).thenReturn(Optional.of(doc));
+        when(docRepo.findById(404L)).thenReturn(Optional.empty());
+
+        mockMvc.perform(get("/api/loans/documents/99/download"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Disposition", "inline; filename=\"payslip.pdf\""))
+                .andExpect(content().bytes("%PDF sample".getBytes(StandardCharsets.UTF_8)));
+
+        mockMvc.perform(get("/api/loans/documents/404/download"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @WithMockUser(username = "banker@test.com", roles = "BANKER")
+    void verifyDocument_withUnverifiedFlagAndMissingEntities_returnsExpectedStatuses() throws Exception {
+        User banker = User.builder().id(2L).fullName("Sarah Khumalo").email("banker@test.com").role(Role.BANKER).build();
+        LoanDocument doc = LoanDocument.builder()
+                .id(99L)
+                .fileName("payslip.pdf")
+                .contentType(MediaType.APPLICATION_PDF_VALUE)
+                .verified(true)
+                .loanApplication(LoanApplication.builder().id(10L).status(ApplicationStatus.UNDER_REVIEW).build())
+                .build();
+        when(docRepo.findById(99L)).thenReturn(Optional.of(doc));
+        when(docRepo.findById(404L)).thenReturn(Optional.empty());
+        when(userRepo.findByEmail("banker@test.com")).thenReturn(Optional.of(banker));
+        when(userRepo.findByEmail("missing@test.com")).thenReturn(Optional.empty());
+        when(docRepo.save(any(LoanDocument.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        mockMvc.perform(patch("/api/loans/documents/99/verify").param("verified", "false"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verified").value(false));
+        verify(auditLogRepo).save(argThat(log ->
+                log.getActionSummary().contains("Unverified supporting document 'payslip.pdf'")));
+
+        mockMvc.perform(patch("/api/loans/documents/404/verify"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void verifyDocument_whenBankerMissing_throwsEntityNotFound() {
+        Authentication auth = new UsernamePasswordAuthenticationToken(
+                "missing@test.com", "", List.of(new SimpleGrantedAuthority("ROLE_BANKER")));
+        SecurityContextHolder.getContext().setAuthentication(auth);
+        LoanDocument doc = LoanDocument.builder().id(99L).build();
+        when(docRepo.findById(99L)).thenReturn(Optional.of(doc));
+        when(userRepo.findByEmail("missing@test.com")).thenReturn(Optional.empty());
+
+        assertThrows(jakarta.persistence.EntityNotFoundException.class,
+                () -> loanDocumentController.verifyDocument(99L, true, auth));
     }
 }

@@ -2,6 +2,7 @@ package za.co.titandynamix.backend.exception;
 
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -24,60 +25,48 @@ public class GlobalExceptionHandler {
             fieldErrors.put(error.getField(), error.getDefaultMessage());
         }
 
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-                HttpStatus.BAD_REQUEST, "Validation failed for one or more fields");
-        problem.setTitle("Validation Error");
-        problem.setProperty("timestamp", Instant.now());
+        ProblemDetail problem = problem(
+                HttpStatus.BAD_REQUEST, "Validation Error", "Validation failed for one or more fields");
         problem.setProperty("errors", fieldErrors);
         return problem;
     }
 
     @ExceptionHandler(EntityNotFoundException.class)
     public ProblemDetail handleNotFound(EntityNotFoundException ex) {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
-        problem.setTitle("Resource Not Found");
-        problem.setProperty("timestamp", Instant.now());
-        return problem;
+        return problem(HttpStatus.NOT_FOUND, "Resource Not Found", ex.getMessage());
     }
 
     @ExceptionHandler(IllegalStateException.class)
     public ProblemDetail handleIllegalState(IllegalStateException ex) {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
-        problem.setTitle("Invalid Workflow Transition");
-        problem.setProperty("timestamp", Instant.now());
-        return problem;
+        return problem(HttpStatus.CONFLICT, "Invalid Workflow Transition", ex.getMessage());
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ProblemDetail handleIllegalArgument(IllegalArgumentException ex) {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
-        problem.setTitle("Bad Request");
-        problem.setProperty("timestamp", Instant.now());
-        return problem;
+        return problem(HttpStatus.BAD_REQUEST, "Bad Request", ex.getMessage());
     }
 
     @ExceptionHandler(AccessDeniedException.class)
     public ProblemDetail handleAccessDenied(AccessDeniedException ex) {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, ex.getMessage());
-        problem.setTitle("Access Denied");
-        problem.setProperty("timestamp", Instant.now());
-        return problem;
+        return problem(HttpStatus.FORBIDDEN, "Access Denied", ex.getMessage());
     }
 
     @ExceptionHandler(BadCredentialsException.class)
     public ProblemDetail handleBadCredentials(BadCredentialsException ex) {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-                HttpStatus.UNAUTHORIZED, "Invalid email or password");
-        problem.setTitle("Authentication Failed");
-        problem.setProperty("timestamp", Instant.now());
-        return problem;
+        return problem(HttpStatus.UNAUTHORIZED, "Authentication Failed", "Invalid email or password");
     }
 
     @ExceptionHandler(ResponseStatusException.class)
     public ProblemDetail handleResponseStatus(ResponseStatusException ex) {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-                ex.getStatusCode(), ex.getReason() != null ? ex.getReason() : "Request failed");
-        problem.setTitle("Request Error");
+        return problem(
+                ex.getStatusCode(),
+                "Request Error",
+                ex.getReason() != null ? ex.getReason() : "Request failed");
+    }
+
+    private ProblemDetail problem(HttpStatusCode status, String title, String detail) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setTitle(title);
         problem.setProperty("timestamp", Instant.now());
         return problem;
     }

@@ -37,12 +37,20 @@ Applications start as `SUBMITTED`. Bankers can move a submission to `UNDER_REVIE
 
 `POST /api/loans/{id}/remarks` lets an authenticated customer add a remark to their own active application (`SUBMITTED` or `UNDER_REVIEW`). The remark is saved to the audit trail and triggers a banker notification when a banker is assigned.
 
-## Tests
+## Tests and coverage
 
 Run the backend test suite with:
 
 ```bash
 ./gradlew test
 ```
+
+Run tests plus the JaCoCo coverage threshold check with:
+
+```bash
+./gradlew check
+```
+
+`check` fails if line or branch coverage falls below 80%. Reports are written to `build/reports/jacoco/test/` (HTML and XML).
 
 Most controller and service tests use mocks. `LoanApplicationBackendApplicationTests` starts PostgreSQL through Testcontainers and requires Docker to be available.

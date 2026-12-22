@@ -11,6 +11,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import za.co.titandynamix.backend.dto.loan.CustomerRemarkDTO;
 import za.co.titandynamix.backend.dto.loan.LoanDocumentDTO;
 import za.co.titandynamix.backend.entity.*;
 import za.co.titandynamix.backend.enums.ApplicationStatus;
@@ -70,7 +71,7 @@ public class LoanDocumentController {
         }
 
         String customerRemarks = remarks == null ? "" : remarks.trim();
-        if (customerRemarks.length() > 1000) {
+        if (customerRemarks.length() > CustomerRemarkDTO.MAX_REMARKS_LENGTH) {
             throw new IllegalArgumentException("Remarks must be 1000 characters or fewer");
         }
 

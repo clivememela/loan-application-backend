@@ -45,11 +45,7 @@ public record LoanResponseDTO(
                                               ? List.of()
                                               : logs.stream().map(AuditLogDTO::fromEntity).toList();
 
-        String responsibleRole = switch (app.getStatus()) {
-            case DOCS_REQUIRED -> "CUSTOMER";
-            case SUBMITTED, UNDER_REVIEW -> "BANKER";
-            case APPROVED, REJECTED -> "COMPLETED";
-        };
+        String responsibleRole = app.getStatus().responsibleRole();
 
         String lastSummary = auditDTOs.isEmpty()
                                      ? "Application submitted by " + app.getCustomer().getFullName() + " → Passed to BANKER"
