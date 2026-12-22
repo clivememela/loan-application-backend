@@ -68,4 +68,9 @@ public class AuthController {
                 new AuthResponseDTO(token, user.getEmail(), user.getFullName(), user.getRole().name())
         );
     }
+
+    @GetMapping("/health")
+    public ResponseEntity<java.util.Map<String, String>> health() {
+        return ResponseEntity.ok(java.util.Map.of("status", "UP"));
+    }
 }

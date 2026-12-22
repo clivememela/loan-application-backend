@@ -15,11 +15,19 @@ RUN ./gradlew bootJar --no-daemon -x test
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 
-RUN groupadd -r app && useradd -r -g app app
-USER app
+# curl is used by the docker-compose healthcheck
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -r app \
+    && useradd -r -g app app
 
-COPY --from=build /app/build/libs/loan-application-backend-0.0.1-SNAPSHOT.jar app.jar
+# Copy the boot jar (name includes version)
+COPY --from=build /app/build/libs/*.jar /app/app.jar
+RUN chown app:app /app/app.jar
+
+USER app
 
 EXPOSE 8080
 
-ENTRYPOINT ["java", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
